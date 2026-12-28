@@ -1,0 +1,197 @@
+[
+ {
+  "start": "0x0007CA3E",
+  "note": "C runtime: named by a table in the data section",
+  "observed": true
+ },
+ {
+  "start": "0x0007D72A",
+  "note": "C runtime: named by a table in the data section",
+  "observed": true
+ },
+ {
+  "start": "0x0007E116",
+  "note": "C runtime: named by a table in the data section",
+  "observed": true
+ },
+ {
+  "start": "0x0005D582",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0005D77C",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x00061190",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x00063240",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x000633B0",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007A735",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007AE2F",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007AF40",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007C99C",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007D75B",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007D91D",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007DFE8",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007E42E",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007E6EF",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007E748",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007E848",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007E965",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007EE2A",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0007F060",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x000804E8",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x000809C7",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x00080AC8",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0008330D",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x000C0B80",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x001217D0",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x00160424",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0019D070",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x001B9F10",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x001ECD50",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0023FFC0",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0030E0A0",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x00313200",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x00358E90",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x0035C370",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x00420AC0",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ },
+ {
+  "start": "0x004AC3C4",
+  "note": "scan_gaps: referenced code after padding",
+  "observed": true
+ }
+]
