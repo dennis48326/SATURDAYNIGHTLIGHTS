@@ -148,8 +148,10 @@ drive and `analysis/framediff.py` shows what changed between two (flicker).
 `NCAA_PICK=<frame>:<x>,<y>` lists every draw over a pixel with the colour and
 depth it left. `RECOMP_MISSING_FILES=1` logs file reads.
 
-## Licence of the parts by others
+## Licence
 
-`toolkit/` (the xboxrecomp patch: MIT, with some files LGPL-2.1-or-later; the licences
-are in that folder) and `src/recomp_manual.c`, which started as xboxrecomp's template
-(MIT, `toolkit/LICENSE.xboxrecomp`). The game belongs to its publishers.
+MIT, see `LICENSE`. It covers this repository's own code, not the game, which belongs
+to its publishers. Parts by others keep their own terms: `toolkit/` (the xboxrecomp
+patch: MIT, with some files LGPL-2.1-or-later; the licences are in that folder) and
+`src/recomp_manual.c`, which started as xboxrecomp's template (MIT,
+`toolkit/LICENSE.xboxrecomp`).
