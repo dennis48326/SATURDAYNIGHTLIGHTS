@@ -1,5 +1,5 @@
 diff --git a/docs/runtime/environment-variables.md b/docs/runtime/environment-variables.md
-index 0ea48b3..552993f 100644
+index 0ea48b3..0bbbdbb 100644
 --- a/docs/runtime/environment-variables.md
 +++ b/docs/runtime/environment-variables.md
 @@ -59,6 +59,7 @@ Opt-ins that change how the kernel layer behaves. Each fixes a class of titles;
@@ -10,7 +10,12 @@ index 0ea48b3..552993f 100644
  | `RECOMP_WIN_PLACEHOLDER` | off | Reserves the guest window with placeholders on Windows hosts where fixed bases are taken. | `xbox_memory_layout.c` |
  | `RECOMP_TITLE_KEVENTS=1` | off | Host events for events a title builds inline instead of through `KeInitializeEvent`. | `kernel_bridge.c` |
  | `RECOMP_GUEST_LOCK=1` | off | Only one guest thread runs guest code at a time. | `kernel_guest_cpu.c` |
-@@ -97,7 +98,7 @@ The executor is itself opt-in: set `RECOMP_PB_EXEC=1` to execute the pushbuffer.
+@@ -93,11 +94,12 @@ The executor is itself opt-in: set `RECOMP_PB_EXEC=1` to execute the pushbuffer.
+ | `RECOMP_PB_EXEC_VERBOSE` | off | Per-batch trace. | `nv2a_pb_exec.c` |
+ | `RECOMP_PB_UNHANDLED_ALL` | top 10 | Lists every method the executor does not model, not only the top ten. | `nv2a_pb_exec.c` |
+ | `RECOMP_VBLANK[=paced]` | no vblanks | Raises vblanks: a ~50 Hz tick, or `paced` for the 60 Hz schedule. `0` or empty is off. | `kernel_bridge.c` |
++| `RECOMP_FLIP_SHOW=drawn` | at the vblank | With flip pacing: shows a held frame as soon as it is drawn instead of at its vblank. | `nv2a_pb_exec.c` |
+ | `RECOMP_FLIP_PACING[=edge]` | off | Holds each flip to the vblank count. | `nv2a_pb_exec.c` |
  | `RECOMP_PGRAPH_TRAP=1` | off | Traps D3D's software methods (a `NO_OPERATION` with a value) to the title's own graphics interrupt handler, as the GPU does, and holds the pushbuffer until the handler acknowledges (100 ms at most). D3D8 3925 flips this way, so its `Present` never returns without it. Windows only. | `nv2a_pb_exec.c`, `xbox_memory_layout.c`, `kernel_bridge.c` |
  | `RECOMP_TRAP_SPIN=0` | on | With the above: waits for the acknowledgement in 2 ms steps instead of polling, and answers D3D's PFB flush only once per step. | `xbox_memory_layout.c` |
  | `RECOMP_FFP_FLIP_NORMALS` | off | Lights the side of a fixed-function mesh that faces the viewer. Not hardware behaviour. | `nv2a_pb_exec.c` |
@@ -19,7 +24,7 @@ index 0ea48b3..552993f 100644
  | `RECOMP_SWIZZLED_RT` | on | `0` stops rendering into swizzled render targets. | `nv2a_pb_exec.c` |
  | `RECOMP_NO_COMBINERS` | off | Skips the register combiners. | `nv2a_pb_exec.c` |
  | `RECOMP_NO_VSH` | off | Skips vertex programs. | `nv2a_pb_exec.c` |
-@@ -109,6 +110,15 @@ The executor is itself opt-in: set `RECOMP_PB_EXEC=1` to execute the pushbuffer.
+@@ -109,6 +111,15 @@ The executor is itself opt-in: set `RECOMP_PB_EXEC=1` to execute the pushbuffer.
  | `RECOMP_RASTER_TEST` | off | Bring-up aid: draws a magenta triangle after every clear, to prove the rasteriser and presenter work. | `nv2a_pb_exec.c` |
  | `RECOMP_FFP_TRACE` | off | Matrix and first vertices of the first fixed-function batches. | `nv2a_pb_exec.c` |
  | `RECOMP_VSH_TRACE=N` | 0 | Prints N vertex-program batches. | `nv2a_pb_exec.c` |
@@ -1721,7 +1726,7 @@ index 8abfc5f..bf04f63 100644
  void nv2a_rc_unpack(uint32_t argb, float out[4]);
  
 diff --git a/src/kernel/nv2a_pb_exec.c b/src/kernel/nv2a_pb_exec.c
-index fa82d87..48d1a92 100644
+index fa82d87..b54f836 100644
 --- a/src/kernel/nv2a_pb_exec.c
 +++ b/src/kernel/nv2a_pb_exec.c
 @@ -43,6 +43,7 @@
@@ -8484,7 +8489,37 @@ index fa82d87..48d1a92 100644
      default:
          break;
      }
-@@ -4371,14 +9035,51 @@ static uint64_t s_vbl_moved_ns;
+@@ -4361,6 +9025,29 @@ static void tex_stage_method(uint32_t method, uint32_t param)
+  * walks nothing, leaves DMA_GET behind PUT and the PFB flush unacknowledged.
+  * Both run on the ack thread, so the state needs no lock. */
+ static XboxFlipHold s_flip_hold;
++/* A held flip not shown yet: the back end gets it when the hold ends, at the
++ * vblank, as the console's display does. Shown when its drawing was done, the
++ * frames came at uneven times (28 ms, 5 ms, 28 ms...) whenever some took
++ * longer to draw than others, though the title made 60 a second.
++ * RECOMP_FLIP_SHOW=drawn: at once, as before. */
++static int s_flip_unshown;
++static void flip_show(void)
++{
++    if (s_flip_unshown) {
++        s_flip_unshown = 0;
++        if (s_backend && s_backend->flip)
++            s_backend->flip();
++    }
++}
++static int flip_show_at_vblank(void)
++{
++    static int on = -1;
++    if (on < 0) {
++        const char *e = getenv("RECOMP_FLIP_SHOW");
++        on = !(e && !strcmp(e, "drawn"));
++    }
++    return on;
++}
+ static uint32_t s_vbl_count;        /* the vblank count last seen to move */
+ static uint64_t s_vbl_moved_ns;
+ /* The vblank count when the walk that reaches a FLIP_STALL began, which is
+@@ -4371,14 +9058,51 @@ static uint64_t s_vbl_moved_ns;
   * most of a frame. */
  static uint32_t s_walk_vbl;
  
@@ -8536,7 +8571,25 @@ index fa82d87..48d1a92 100644
  uint32_t nv2a_pb_exec_flip_count(void)
  {
      return *(volatile uint32_t *)&s_gpu.flips;
-@@ -4513,12 +9214,88 @@ int nv2a_pb_exec_run(uint32_t method, const uint32_t *p, uint32_t n)
+@@ -4435,7 +9159,16 @@ int nv2a_pb_exec_flip_poll(void)
+         return 0;
+     now = xbox_HostNowNs();
+     c = flip_clock(now, &ok);
+-    return xbox_FlipHoldPoll(&s_flip_hold, c, now, ok);
++    if (xbox_FlipHoldPoll(&s_flip_hold, c, now, ok))
++        return 1;
++    flip_show();
++    return 0;
++}
++
++/* A flip is held: the walk stops behind it. */
++int nv2a_pb_exec_flip_waiting(void)
++{
++    return s_flip_hold.held;
+ }
+ 
+ /* The hold's line in the periodic [GPU] report, then reset. */
+@@ -4513,12 +9246,88 @@ int nv2a_pb_exec_run(uint32_t method, const uint32_t *p, uint32_t n)
      return 1;
  }
  
@@ -8625,7 +8678,7 @@ index fa82d87..48d1a92 100644
          uint8_t *mem = (uint8_t *)xbox_GetMemoryOffset();
          *(volatile uint32_t *)(mem + s_sem_va) = param;
          return;
-@@ -4619,6 +9396,8 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4619,6 +9428,8 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
          *r = param;
          return;
      }
@@ -8634,7 +8687,7 @@ index fa82d87..48d1a92 100644
      if (subch != 0) {                      /* 3D class lives on subchannel 0 */
          note_unhandled(method, param);
          return;
-@@ -4675,9 +9454,15 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4675,9 +9486,15 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
          s_gpu.rc_seen = 1;
          break;
      case 0x1E70: s_gpu.rc.stage_program = param; break;
@@ -8650,7 +8703,7 @@ index fa82d87..48d1a92 100644
      case 0x0300: s_gpu.alpha_test = param; break;
      case 0x033C: s_gpu.alpha_func = param; break;
      case 0x0340: s_gpu.alpha_ref = param; break;
-@@ -4693,6 +9478,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4693,6 +9510,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
          s_gpu.zpass_enable = param;
          break;
      case 0x17D0: {                                /* GET_REPORT */
@@ -8658,7 +8711,7 @@ index fa82d87..48d1a92 100644
          /* The GPU's answer to a visibility test: 16 bytes at the report
           * DMA offset -- a timestamp, the pixel count, and 0 for "done".
           * Never written, a title polling it (D3D's GetVisibilityTestResult
-@@ -4797,6 +9583,11 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4797,6 +9615,11 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
           * the method and value are latched, the graphics interrupt raised,
           * and this thread stops until the title's handler acknowledges.
           * XDK 3925 needs it: its flips are queued by that handler. */
@@ -8670,7 +8723,7 @@ index fa82d87..48d1a92 100644
          if (param && xbox_Nv2aPgraphRaise((subch << 16) | method, param))
              xbox_Nv2aPgraphWaitAck(100);
          if (!nv2a_pb_exec_flip_pacing()) {
-@@ -4848,6 +9639,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4848,6 +9671,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
          /* The stall ends when the buffer being read is the one just finished.
           * There is no scanout here to wait for, so that is now; when the
           * title may go on is the flip hold's (below). */
@@ -8678,14 +8731,73 @@ index fa82d87..48d1a92 100644
          s_gpu.flip_read = s_gpu.flip_write;
          /* And this is a completed swap, which is what a title's own swap
           * counter counts -- see xbox_Nv2aFrameCounterFlip. */
-@@ -4902,6 +9694,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+@@ -4902,8 +9726,11 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
              }
          }
          s_gpu.drawn_stale = 1;
+-        if (s_backend && s_backend->flip)
+-            s_backend->flip();
 +        pipe_drain();
-         if (s_backend && s_backend->flip)
-             s_backend->flip();
++        flip_show();                    /* one still waiting goes first */
++        s_flip_unshown = 1;
++        if (!nv2a_pb_exec_flip_pacing() || !flip_show_at_vblank())
++            flip_show();
  
+         if (exec_verbose()) {
+             static unsigned n;
+@@ -4925,6 +9752,8 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+             extern int nv2a_pb_scan_in_call(void);
+             xbox_FlipHoldStall(&s_flip_hold, stall_vbl, stall_ns,
+                                clock_ok && !nv2a_pb_scan_in_call());
++            if (!s_flip_hold.held)
++                flip_show();
+         }
+         return;
+     }
+diff --git a/src/kernel/nv2a_pb_scan.c b/src/kernel/nv2a_pb_scan.c
+index a339477..c8c0d0a 100644
+--- a/src/kernel/nv2a_pb_scan.c
++++ b/src/kernel/nv2a_pb_scan.c
+@@ -333,6 +333,12 @@ static void pb_consume(const uint8_t *mem, uint32_t put, uint32_t *words)
+     }
+ }
+ 
++/* How far the DMA walk has got: PUT, unless it stopped at a held flip. */
++uint32_t nv2a_pb_walk_pos(void)
++{
++    return s_get;
++}
++
+ void nv2a_pb_scan(uint32_t put_phys)
+ {
+     const uint8_t *mem = (const uint8_t *)xbox_GetMemoryOffset();
+@@ -346,8 +352,11 @@ void nv2a_pb_scan(uint32_t put_phys)
+         s_get = put, s_pend_left = 0;
+         return;
+     }
+-    if (s_exec_enabled)
++    if (s_exec_enabled) {
++        extern void nv2a_pb_exec_walk_begin(void);
+         get_reg = xbox_Nv2aRegPtr(NV2A_USER_DMA_GET);
++        nv2a_pb_exec_walk_begin();            /* the flip hold's vblank */
++    }
+ 
+     pb_consume(mem, put, &words);             /* the method PUT stalled inside */
+ 
+@@ -450,6 +459,13 @@ void nv2a_pb_scan(uint32_t put_phys)
+             s_pend_noninc = noninc;
+             pb_consume(mem, put, &words);
+             unknown = 0;
++            /* The GPU waits at a FLIP_STALL: what the title has handed over
++             * after it is the next frame's, for the walk after the hold. */
++            if (s_exec_enabled && !s_in_call) {
++                extern int nv2a_pb_exec_flip_waiting(void);
++                if (nv2a_pb_exec_flip_waiting())
++                    break;
++            }
+             continue;
+         }
+         unknown++;
 diff --git a/src/kernel/nv2a_v4.h b/src/kernel/nv2a_v4.h
 new file mode 100644
 index 0000000..486f337
@@ -9197,10 +9309,85 @@ index bacf505..98fe9ab 100644
   * (scale) and c[59] (offset) a word at a time rather than via _CONSTANT. */
  void nv2a_vsh_constant_component(uint32_t index, uint32_t comp, uint32_t word);
 diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
-index 36739a1..2430562 100644
+index 36739a1..55d9976 100644
 --- a/src/kernel/xbox_memory_layout.c
 +++ b/src/kernel/xbox_memory_layout.c
-@@ -4476,6 +4476,53 @@ static int contig_page_free(uint32_t q, int avoid_image)
+@@ -1651,7 +1651,17 @@ int xbox_Nv2aPgraphRaise(uint32_t trapped_addr, uint32_t data)
+     return 1;
+ }
+ 
++static uint64_t s_trap_ns;
++static int pgraph_wait_ack(uint32_t timeout_ms);
+ int xbox_Nv2aPgraphWaitAck(uint32_t timeout_ms)
++{
++    uint64_t from = xbox_HostNowNs();
++    int r = pgraph_wait_ack(timeout_ms);
++    s_trap_ns += xbox_HostNowNs() - from;
++    return r;
++}
++
++static int pgraph_wait_ack(uint32_t timeout_ms)
+ {
+     static volatile LONG giveups;
+     uint32_t waited;
+@@ -1724,6 +1734,16 @@ int xbox_Nv2aPgraphRaise(uint32_t trapped_addr, uint32_t data)
+ int xbox_Nv2aPgraphWaitAck(uint32_t timeout_ms) { (void)timeout_ms; return 1; }
+ #endif
+ 
++/* For a title's frame log: ns this thread has spent walking the push buffer,
++ * of those waiting for the title's software-method handler; the walk running
++ * now counts up to this moment. */
++static uint64_t s_walk_ns, s_walk_from, s_trap_ns;
++void xbox_Nv2aWalkTimes(uint64_t out[2])
++{
++    out[0] = s_walk_ns + (s_walk_from ? xbox_HostNowNs() - s_walk_from : 0);
++    out[1] = s_trap_ns;
++}
++
+ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+ {
+     volatile uint32_t *regs = (volatile uint32_t *)param;
+@@ -1827,8 +1847,12 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+                          * before it. */
+                         if (get_written == 0xFFFFFFFFu || get_now != get_written)
+                             nv2a_pb_resync(get_now);
+-                        if (put != last_put)
++                        if (put != last_put) {
++                            s_walk_from = xbox_HostNowNs();
+                             nv2a_pb_scan(put);
++                            s_walk_ns += xbox_HostNowNs() - s_walk_from;
++                            s_walk_from = 0;
++                        }
+                     } else {
+                         /* The segment scan, the default: the bytes between
+                          * the previous PUT and this one. The pushbuffer is a
+@@ -1874,10 +1898,22 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+                     volatile uint32_t *get =
+                         (volatile uint32_t *)((char *)regs
+                                               + NV2A_USER_DMA_GET);
+-                    *get = put;
+-                    get_written = put;
++                    extern uint32_t nv2a_pb_walk_pos(void);
++                    extern int nv2a_pb_exec_flip_waiting(void);
++                    uint32_t pos = nv2a_pb_walk_pos();
++                    if (nv2a_pb_dma_walk() && nv2a_pb_exec_flip_waiting()
++                            && ((pos ^ put) & 0x0FFFFFFFu)) {
++                        /* Stopped at a held flip, short of PUT. */
++                        *get = pos;
++                        get_written = pos;
++                        last_put = ~put;
++                    } else {
++                        *get = put;
++                        get_written = put;
++                        last_put = put;
++                    }
+                 }
+-                last_put = put; last_put_ms = now_ms;
++                last_put_ms = now_ms;
+                 /* GET as well as PUT. A title that stops submitting has either
+                  * finished or is spinning on the GPU catching up, and only GET
+                  * tells those apart -- D3D waits for GET to reach PUT before it
+@@ -4476,6 +4512,53 @@ static int contig_page_free(uint32_t q, int avoid_image)
               && q < (g_xbox_image_hi + CONTIG_PAGE - 1) / CONTIG_PAGE);
  }
  
@@ -9254,7 +9441,7 @@ index 36739a1..2430562 100644
  uint32_t xbox_ContiguousAllocEx(uint32_t size, uint32_t alignment,
                                  uint32_t phys_lo, uint32_t phys_hi)
  {
-@@ -4497,8 +4544,17 @@ uint32_t xbox_ContiguousAllocEx(uint32_t size, uint32_t alignment,
+@@ -4497,8 +4580,17 @@ uint32_t xbox_ContiguousAllocEx(uint32_t size, uint32_t alignment,
      if (limit > CONTIG_USABLE) limit = CONTIG_USABLE;
  
      contig_lock();
@@ -9274,7 +9461,7 @@ index 36739a1..2430562 100644
          int avoid = pass == 0;
          p = (lo_page + align_pages - 1) & ~(align_pages - 1);
          while ((uint64_t)p + n <= limit) {
-@@ -4524,7 +4580,14 @@ uint32_t xbox_ContiguousAllocEx(uint32_t size, uint32_t alignment,
+@@ -4524,7 +4616,14 @@ uint32_t xbox_ContiguousAllocEx(uint32_t size, uint32_t alignment,
          g_contig_allocs++;
          contig_report("alloc", result, n);
      } else {
@@ -16577,6 +16764,30 @@ index 0000000..73ca915
 +    }
 +    return 0;
 +}
+diff --git a/tests/nv2a_pb_segment/nv2a_pb_segment_test.c b/tests/nv2a_pb_segment/nv2a_pb_segment_test.c
+index 543f7fb..65da3ac 100644
+--- a/tests/nv2a_pb_segment/nv2a_pb_segment_test.c
++++ b/tests/nv2a_pb_segment/nv2a_pb_segment_test.c
+@@ -53,6 +53,7 @@ int nv2a_pb_exec_run(uint32_t method, const uint32_t *p, uint32_t n)
+ }
+ void nv2a_pb_exec_report(void) {}
+ void xbox_Nv2aAckBusyBits(void) {}
++int nv2a_pb_exec_flip_waiting(void) { return 0; }
+ void nv2a_pb_exec_walk_begin(void) {}
+ 
+ void nv2a_pb_scan_segment(uint32_t start_va, uint32_t end_va);
+diff --git a/tests/nv2a_pb_walk/nv2a_pb_walk_test.c b/tests/nv2a_pb_walk/nv2a_pb_walk_test.c
+index b7f6bfb..48e6307 100644
+--- a/tests/nv2a_pb_walk/nv2a_pb_walk_test.c
++++ b/tests/nv2a_pb_walk/nv2a_pb_walk_test.c
+@@ -68,6 +68,7 @@ int nv2a_pb_exec_run(uint32_t method, const uint32_t *p, uint32_t n)
+ }
+ void nv2a_pb_exec_report(void) {}
+ void xbox_Nv2aAckBusyBits(void) {}
++int nv2a_pb_exec_flip_waiting(void) { return 0; }
+ void nv2a_pb_exec_walk_begin(void) {}       /* the flip hold's vblank sample */
+ 
+ void nv2a_pb_resync(uint32_t get_phys);
 diff --git a/tests/nv2a_raster_batch/CMakeLists.txt b/tests/nv2a_raster_batch/CMakeLists.txt
 index ce53f6b..8d95070 100644
 --- a/tests/nv2a_raster_batch/CMakeLists.txt

@@ -101,6 +101,25 @@ first time). The toolkit in `../xboxrecomp` is upstream plus
 
 Never commit `game_files`, the disc image or `src/recomp/gen`.
 
+## Speed
+
+60 fps in play at 3x with 8x antialiasing and 16x filtering (Ryzen 9 3900X, RTX 2080
+SUPER): in 4 minutes of plays 99% of the frames came within 17.4 ms of the one before,
+43 of 14,242 later than 25 ms. The graphics card is about a third busy; the speed
+depends on the processor, not on these settings. About once a play, at the cut to the
+play selection, the picture stands for some 0.2 s: the game's own database queries
+(0x55E30, 0x515F0), with nothing being drawn. Not solved.
+
+`analysis/bench.sh <name> <scale> [VAR=value ..]` measures plays (`NCAA_FRAME_LOG=1`,
+[FRAMEF] lines) and `analysis/benchsum.py` sums them up. What made the frames even:
+
+- The game and the drawing run side by side (`hle.c`, KickOff): every kickoff waited
+  until all drawing so far was done. `NCAA_FLUSH_WAIT=1`: the old way.
+- A frame is shown at the vblank, not when its drawing ends, and one that is late
+  waits for the next (`RECOMP_FLIP_PACING=edge`); the walk stops at a held flip.
+  The vblank a frame began in was never noted in the DMA walk, so that rule had not
+  worked.
+
 ## What this game needed
 
 - `lifter.py`: jump tables of more than 256 entries (its script engine's has 566).

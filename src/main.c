@@ -536,7 +536,7 @@ static int run_game(void)
     set_default("RECOMP_PB_WALK", "dma");
     set_default("RECOMP_PGRAPH_TRAP", "1");
     set_default("RECOMP_VBLANK", "paced");
-    set_default("RECOMP_FLIP_PACING", "1");
+    set_default("RECOMP_FLIP_PACING", "edge");   /* a late frame waits for the next vblank, D3D's rule */
     if (!getenv("RECOMP_PB_EXEC"))
         _putenv("RECOMP_PB_EXEC=1");
     else if (!strcmp(getenv("RECOMP_PB_EXEC"), "0"))

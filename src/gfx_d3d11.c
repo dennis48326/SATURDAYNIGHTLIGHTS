@@ -3762,10 +3762,46 @@ void gfx_present(void)
         gt_frame_end();
         IDXGISwapChain1_Present(s_swap, (UINT)sync, 0);
         s_t_present += qpc_now() - t0;
+        /* NCAA_FRAME_LOG=1, [FRAMEF]: ms since the last present; of these this
+         * thread ran, spent in draws, decoding textures, in the present. */
+        {
+            static int on = -1;
+            static double last, d0, c0, hz;
+            static ULONG64 cy0;
+            if (on < 0) on = getenv("NCAA_FRAME_LOG") != NULL;
+            if (on) {
+                double now = qpc_now();
+                ULONG64 cy = 0;
+                extern void xbox_Nv2aWalkTimes(uint64_t out[2]);
+                static uint64_t w0[2];
+                uint64_t w[2];
+                if (!hz) {
+                    ULONG64 a = __rdtsc();
+                    Sleep(50);
+                    hz = (double)(__rdtsc() - a) / (qpc_now() - now);
+                    now = qpc_now();
+                }
+                QueryThreadCycleTime(GetCurrentThread(), &cy);
+                xbox_Nv2aWalkTimes(w);
+                if (last > 0)
+                    fprintf(stderr, "[FRAMEF] %u dt %.2f busy %.2f draw %.2f decode %.2f present %.2f walk %.2f trap %.2f\n",
+                            s_frame, (now - last) * 1e3, (double)(cy - cy0) / hz * 1e3,
+                            (s_t_draw - d0) * 1e3, (s_t_decode - c0) * 1e3, (now - t0) * 1e3,
+                            (double)(w[0] - w0[0]) / 1e6, (double)(w[1] - w0[1]) / 1e6);
+                w0[0] = w[0]; w0[1] = w[1];
+                last = now; cy0 = cy; d0 = s_t_draw; c0 = s_t_decode;
+            }
+        }
     }
     for (int i = 0; i < s_ntargets; i++)
         s_targets[i].draws_this_frame = 0;
     s_frame++;
+    {   /* prof.c: which thread draws, and the frame count */
+        extern volatile LONG g_prof_swaps;
+        extern volatile DWORD g_prof_gpu_tid;
+        g_prof_gpu_tid = GetCurrentThreadId();
+        g_prof_swaps++;
+    }
     gt_frame_begin();
     pump_events();
     rescale_check();
